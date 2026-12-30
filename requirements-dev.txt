@@ -1,0 +1,4 @@
+# Zależności testów skryptów Pythona (joby `pytest` i `mutation` w CI).
+pytest
+pytest-cov
+mutmut>=3.10,<4

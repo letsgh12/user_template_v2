@@ -1,16 +1,11 @@
 """Testy dla scripts/plan_check.py."""
 
-import importlib.util
+import io
 import json
-from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "plan_check.py"
-
-spec = importlib.util.spec_from_file_location("plan_check", SCRIPT)
-plan_check = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(plan_check)
+from scripts import plan_check
 
 
 def change(kind, after, actions=("create",), name="x", mode="managed"):
@@ -89,3 +84,31 @@ def test_main_exit_codes(tmp_path, content, code):
     path = tmp_path / "plan.json"
     path.write_text(content, "utf-8")
     assert plan_check.main([str(path)]) == code
+
+
+def test_main_prints_summary_and_violations(tmp_path, capsys):
+    path = tmp_path / "plan.json"
+    bad = plan(
+        change("azurerm_nat_gateway", {}),
+        change(VM, {}, ("update",)),
+        change(VM, None, ("delete",), name="b"),
+    )
+    path.write_text(json.dumps(bad), "utf-8")
+    assert plan_check.main([str(path)]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "create: 1, update: 1, replace: 0, delete: 1",
+        "FAIL  azurerm_nat_gateway.x: zakazana usługa NAT Gateway",
+    ]
+
+
+def test_main_reads_plan_from_stdin(monkeypatch, capsys):
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(plan())))
+    assert plan_check.main(["-"]) == 0
+    assert "OK    plan zgodny" in capsys.readouterr().out
+
+
+def test_main_reports_unreadable_plan_on_stderr(tmp_path, capsys):
+    assert plan_check.main([str(tmp_path / "brak.json")]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "Nie mogę odczytać planu" in captured.err
