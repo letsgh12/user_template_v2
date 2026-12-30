@@ -77,6 +77,49 @@ jobs:
           name: coverage-report
           path: coverage.xml
 
+  mutation:
+    name: mutation
+    # Testy mutacyjne mają sens dopiero, gdy zwykłe testy przechodzą.
+    needs: pytest
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        # Jawny bash włącza pipefail, więc `| tee` nie ukrywa błędów.
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install test dependencies
+        run: python -m pip install --quiet -r requirements-dev.txt
+
+      - name: Run mutation tests
+        run: mutmut run
+
+      - name: Build report
+        run: |
+          mkdir -p mutation-report
+          mutmut export-cicd-stats
+          cp mutants/mutmut-cicd-stats.json mutation-report/
+          mutmut results | tee mutation-report/survived.txt
+
+      # Wynik poniżej 60% kończy job błędem.
+      - name: Check mutation score
+        run: |
+          python scripts/mutation_score.py mutation-report/mutmut-cicd-stats.json --min 60 \
+            | tee mutation-report/score.txt "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload mutation report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation-report
+          path: mutation-report/
+
   trivy:
     name: trivy config
     runs-on: ubuntu-latest
